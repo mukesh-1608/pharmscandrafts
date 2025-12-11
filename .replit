@@ -5,3 +5,26 @@ packages = ["glibcLocales", "rapidfuzz-cpp", "taskflow", "unzip"]
 
 [agent]
 expertMode = true
+
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "PharmaScan Pipeline"
+
+[[workflows.workflow]]
+name = "PharmaScan Pipeline"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "python run_pipeline.py"
+
+[workflows.workflow.metadata]
+outputType = "console"

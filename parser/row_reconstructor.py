@@ -102,9 +102,24 @@ class RowReconstructor:
     
     def extract_state(self, text: str) -> Optional[str]:
         words = text.upper().split()
+        common_words = {'IN', 'OR', 'ME', 'OK', 'HI', 'ID', 'LA', 'DE', 'DC'}
+        
         for word in words:
-            if word in US_STATES:
+            if word in US_STATES and word not in common_words:
                 return word
+        
+        state_zip_match = re.search(r'\b([A-Z]{2})\s+\d{5}\b', text.upper())
+        if state_zip_match:
+            state = state_zip_match.group(1)
+            if state in US_STATES:
+                return state
+        
+        for word in words:
+            if word in US_STATES and word in common_words:
+                idx = words.index(word)
+                if idx + 1 < len(words) and re.match(r'^\d{5}$', words[idx + 1]):
+                    return word
+        
         return None
     
     def extract_gender(self, text: str) -> Optional[str]:
@@ -275,9 +290,16 @@ class RowReconstructor:
         return record
     
     def _extract_additional_fields(self, record: Dict[str, str], text: str):
-        height_match = re.search(r"\b(\d{1,2}['']?\d{1,2}[\""]?)\b|\b(\d{3})\s*cm\b", text, re.IGNORECASE)
-        if height_match:
-            record['Height'] = height_match.group(0)
+        height_patterns = [
+            r"\b(\d)['\u2019](\d{1,2})[\"\u201d]?\b",
+            r"\b(\d{3})\s*cm\b",
+            r"(?:height|ht)[:\s]+(\d{2,3})",
+        ]
+        for pattern in height_patterns:
+            height_match = re.search(pattern, text, re.IGNORECASE)
+            if height_match:
+                record['Height'] = height_match.group(0)
+                break
         
         weight_match = re.search(r'\b(\d{2,3})\s*(lbs?|kg|kgs)\b', text, re.IGNORECASE)
         if weight_match:
@@ -295,8 +317,8 @@ class RowReconstructor:
         if yt_match:
             record['PloicyNo'] = yt_match.group(1)
         
-        tablet_match = re.search(r'\b(\d{2,3})\s*(tablets?|pills?)?\b', text, re.IGNORECASE)
+        tablet_match = re.search(r'(?:tablets?|pills?|qty)[:\s]*(\d{2,3})\b|\b(\d{2,3})\s*(tablets?|pills?)\b', text, re.IGNORECASE)
         if tablet_match:
-            val = tablet_match.group(1)
-            if 30 <= int(val) <= 180:
+            val = tablet_match.group(1) or tablet_match.group(2)
+            if val and 30 <= int(val) <= 180:
                 record['Tablets'] = val

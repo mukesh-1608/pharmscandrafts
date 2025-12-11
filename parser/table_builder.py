@@ -46,7 +46,7 @@ class TableBuilder:
                 if parsed_block.bbox and parsed_block.text:
                     parsed_blocks.append(parsed_block)
         
-        parsed_blocks.sort(key=lambda b: (b.bbox['top'], b.bbox['left']))
+        parsed_blocks.sort(key=lambda b: (b.bbox['top'] if b.bbox else 0, b.bbox['left'] if b.bbox else 0))
         self.blocks = parsed_blocks
         return parsed_blocks
     
@@ -54,7 +54,11 @@ class TableBuilder:
         if not blocks:
             return []
         
-        sorted_blocks = sorted(blocks, key=lambda b: b.bbox['top'])
+        valid_blocks = [b for b in blocks if b.bbox is not None]
+        if not valid_blocks:
+            return []
+        
+        sorted_blocks = sorted(valid_blocks, key=lambda b: b.bbox['top'])
         
         rows = []
         current_row = [sorted_blocks[0]]
@@ -62,6 +66,8 @@ class TableBuilder:
         current_row_bottom = sorted_blocks[0].bbox['bottom']
         
         for block in sorted_blocks[1:]:
+            if block.bbox is None:
+                continue
             block_center = block.y_center
             row_center = (current_row_top + current_row_bottom) / 2
             
@@ -74,14 +80,14 @@ class TableBuilder:
                 current_row.append(block)
                 current_row_bottom = max(current_row_bottom, block.bbox['bottom'])
             else:
-                current_row.sort(key=lambda b: b.bbox['left'])
+                current_row.sort(key=lambda b: b.bbox['left'] if b.bbox else 0)
                 rows.append(current_row)
                 current_row = [block]
                 current_row_top = block.bbox['top']
                 current_row_bottom = block.bbox['bottom']
         
         if current_row:
-            current_row.sort(key=lambda b: b.bbox['left'])
+            current_row.sort(key=lambda b: b.bbox['left'] if b.bbox else 0)
             rows.append(current_row)
         
         self.rows = rows
@@ -95,8 +101,9 @@ class TableBuilder:
         all_x_positions = []
         for row in rows:
             for block in row:
-                all_x_positions.append(block.bbox['left'])
-                all_x_positions.append(block.bbox['right'])
+                if block.bbox:
+                    all_x_positions.append(block.bbox['left'])
+                    all_x_positions.append(block.bbox['right'])
         
         all_x_positions.sort()
         
@@ -132,6 +139,8 @@ class TableBuilder:
         
         for row in rows:
             for block in row:
+                if block.bbox is None:
+                    continue
                 block_center = block.x_center
                 
                 for i in range(len(boundaries) - 1):
@@ -144,26 +153,31 @@ class TableBuilder:
         return rows
     
     def merge_row_text(self, row: List[TextractBlock]) -> str:
-        sorted_row = sorted(row, key=lambda b: b.bbox['left'])
+        valid_row = [b for b in row if b.bbox is not None]
+        sorted_row = sorted(valid_row, key=lambda b: b.bbox['left'])
         return ' '.join(block.text for block in sorted_row)
     
     def build_structured_rows(self, rows: List[List[TextractBlock]]) -> List[Dict[str, Any]]:
         structured = []
         
         for row_idx, row in enumerate(rows):
+            valid_blocks = [b for b in row if b.bbox is not None]
+            if not valid_blocks:
+                continue
+            
             row_data = {
                 'row_index': row_idx,
                 'text': self.merge_row_text(row),
                 'blocks': [],
                 'bbox': {
-                    'top': min(b.bbox['top'] for b in row),
-                    'bottom': max(b.bbox['bottom'] for b in row),
-                    'left': min(b.bbox['left'] for b in row),
-                    'right': max(b.bbox['right'] for b in row),
+                    'top': min(b.bbox['top'] for b in valid_blocks),
+                    'bottom': max(b.bbox['bottom'] for b in valid_blocks),
+                    'left': min(b.bbox['left'] for b in valid_blocks),
+                    'right': max(b.bbox['right'] for b in valid_blocks),
                 }
             }
             
-            for block in sorted(row, key=lambda b: b.bbox['left']):
+            for block in sorted(valid_blocks, key=lambda b: b.bbox['left']):
                 row_data['blocks'].append({
                     'text': block.text,
                     'confidence': block.confidence,
@@ -203,11 +217,11 @@ class RecordBuilder:
     def is_record_start(self, row_text: str) -> bool:
         text = row_text.strip()
         
-        if self.record_pattern.match(text):
-            return True
-        
         first_word = text.split()[0] if text.split() else ''
-        if re.match(r'^\d{5}$', first_word) and self.email_pattern.search(text):
+        if not re.match(r'^\d{5}$', first_word):
+            return False
+        
+        if self.email_pattern.search(text):
             return True
         
         return False
